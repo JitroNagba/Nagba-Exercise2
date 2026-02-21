@@ -1,98 +1,194 @@
-import { Image } from 'expo-image';
-import { Platform, StyleSheet } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import React, { useEffect, useRef, useState } from 'react';
+import { Alert, SafeAreaView, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { questions as defaultQuestions } from './questions';
 
-import { HelloWave } from '@/components/hello-wave';
-import ParallaxScrollView from '@/components/parallax-scroll-view';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { Link } from 'expo-router';
+export default function QuizScreen() {
+  const [screen, setScreen] = useState<'home' | 'quiz' | 'results'>('home');
+  const [currentIdx, setCurrentIdx] = useState(0);
+  const [userAnswers, setUserAnswers] = useState<Record<number, string>>({});
+  const [score, setScore] = useState(0);
+  const [highScore, setHighScore] = useState(0);
+  const [questions, setQuestions] = useState(defaultQuestions);
+  const [timeLeft, setTimeLeft] = useState(60);
+  const timerRef = useRef<any>(null);
 
-export default function HomeScreen() {
+  useEffect(() => {
+    loadInitialData();
+    return () => {
+      if (timerRef.current) clearInterval(timerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (screen === 'quiz' && timeLeft === 0) {
+      Alert.alert("Time's Up!", "Your quiz has been automatically submitted.");
+      calculateScore();
+    }
+  }, [timeLeft, screen]);
+
+  const loadInitialData = async () => {
+    try {
+      const savedScore = await AsyncStorage.getItem('quiz_high_score');
+      const customQs = await AsyncStorage.getItem('custom_questions');
+      if (savedScore) setHighScore(parseInt(savedScore));
+      if (customQs) {
+        const parsed = JSON.parse(customQs);
+        if (parsed.length > 0) setQuestions(parsed);
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  const startQuiz = async () => {
+    const savedTimer = await AsyncStorage.getItem('quiz_timer');
+    const initialTime = savedTimer ? parseInt(savedTimer) : 60;
+    
+    setTimeLeft(initialTime);
+    setScreen('quiz');
+    setCurrentIdx(0);
+    setUserAnswers({});
+    
+    if (timerRef.current) clearInterval(timerRef.current);
+
+    timerRef.current = setInterval(() => {
+      setTimeLeft((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+  };
+
+  const handleSelect = (choiceKey: string) => {
+    const currentQuestionId = questions[currentIdx].id;
+    setUserAnswers({ ...userAnswers, [currentQuestionId]: choiceKey });
+  };
+
+  const calculateScore = async () => {
+    if (timerRef.current) clearInterval(timerRef.current);
+
+    let finalScore = 0;
+    questions.forEach((q) => {
+      if (userAnswers[q.id] === q.answer) {
+        finalScore++;
+      }
+    });
+
+    setScore(finalScore);
+    if (finalScore > highScore) {
+      setHighScore(finalScore);
+      await AsyncStorage.setItem('quiz_high_score', finalScore.toString());
+    }
+    setScreen('results');
+  };
+
+  if (screen === 'home') {
+    return (
+      <View style={styles.center}>
+        <Text style={styles.title}>Welcome to Quiz App</Text>
+        <Text style={styles.highScore}>Highest Score: {highScore}</Text>
+        <TouchableOpacity style={styles.button} onPress={startQuiz}>
+          <Text style={styles.buttonText}>Start Quiz</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
+
+  if (screen === 'results') {
+    return (
+      <View style={styles.center}>
+        <Text style={styles.title}>Quiz Completed!</Text>
+        <Text style={styles.scoreText}>Your Score: {score} / {questions.length}</Text>
+        <Text style={styles.highScore}>Highest Score: {highScore}</Text>
+        <TouchableOpacity style={styles.button} onPress={() => setScreen('home')}>
+          <Text style={styles.buttonText}>Back to Home</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
+
+  const currentQ = questions[currentIdx];
+
   return (
-    <ParallaxScrollView
-      headerBackgroundColor={{ light: '#A1CEDC', dark: '#1D3D47' }}
-      headerImage={
-        <Image
-          source={require('@/assets/images/partial-react-logo.png')}
-          style={styles.reactLogo}
-        />
-      }>
-      <ThemedView style={styles.titleContainer}>
-        <ThemedText type="title">Welcome!</ThemedText>
-        <HelloWave />
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 1: Try it</ThemedText>
-        <ThemedText>
-          Edit <ThemedText type="defaultSemiBold">app/(tabs)/index.tsx</ThemedText> to see changes.
-          Press{' '}
-          <ThemedText type="defaultSemiBold">
-            {Platform.select({
-              ios: 'cmd + d',
-              android: 'cmd + m',
-              web: 'F12',
-            })}
-          </ThemedText>{' '}
-          to open developer tools.
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <Link href="/modal">
-          <Link.Trigger>
-            <ThemedText type="subtitle">Step 2: Explore</ThemedText>
-          </Link.Trigger>
-          <Link.Preview />
-          <Link.Menu>
-            <Link.MenuAction title="Action" icon="cube" onPress={() => alert('Action pressed')} />
-            <Link.MenuAction
-              title="Share"
-              icon="square.and.arrow.up"
-              onPress={() => alert('Share pressed')}
-            />
-            <Link.Menu title="More" icon="ellipsis">
-              <Link.MenuAction
-                title="Delete"
-                icon="trash"
-                destructive
-                onPress={() => alert('Delete pressed')}
-              />
-            </Link.Menu>
-          </Link.Menu>
-        </Link>
+    <SafeAreaView style={styles.container}>
+      <View style={styles.header}>
+        <Text style={styles.timerText}>Time Left: {timeLeft}s</Text>
+        <Text style={styles.progressText}>Question {currentIdx + 1} of {questions.length}</Text>
+      </View>
 
-        <ThemedText>
-          {`Tap the Explore tab to learn more about what's included in this starter app.`}
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 3: Get a fresh start</ThemedText>
-        <ThemedText>
-          {`When you're ready, run `}
-          <ThemedText type="defaultSemiBold">npm run reset-project</ThemedText> to get a fresh{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> directory. This will move the current{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> to{' '}
-          <ThemedText type="defaultSemiBold">app-example</ThemedText>.
-        </ThemedText>
-      </ThemedView>
-    </ParallaxScrollView>
+      <ScrollView style={styles.quizContent}>
+        <Text style={styles.questionText}>{currentQ.question}</Text>
+        {currentQ.choices ? (
+          Object.entries(currentQ.choices).map(([key, value]) => (
+            <TouchableOpacity
+              key={key}
+              style={[
+                styles.choiceButton,
+                userAnswers[currentQ.id] === key && styles.selectedChoice
+              ]}
+              onPress={() => handleSelect(key)}
+            >
+              <Text style={styles.choiceText}>{key}: {value as string}</Text>
+            </TouchableOpacity>
+          ))
+        ) : (
+          <View style={styles.manualEntryContainer}>
+             <Text style={styles.infoText}>Select your answer:</Text>
+             {['A', 'B', 'C', 'D'].map((opt) => (
+                <TouchableOpacity
+                  key={opt}
+                  style={[
+                    styles.choiceButton,
+                    userAnswers[currentQ.id] === opt && styles.selectedChoice
+                  ]}
+                  onPress={() => handleSelect(opt)}
+                >
+                  <Text style={styles.choiceText}>Option {opt}</Text>
+                </TouchableOpacity>
+             ))}
+          </View>
+        )}
+      </ScrollView>
+
+      <View style={styles.footer}>
+        <TouchableOpacity 
+          style={[styles.navButton, currentIdx === 0 && { opacity: 0.5 }]} 
+          onPress={() => setCurrentIdx(currentIdx - 1)}
+          disabled={currentIdx === 0}
+        >
+          <Text style={styles.buttonText}>Previous</Text>
+        </TouchableOpacity>
+
+        {currentIdx === questions.length - 1 ? (
+          <TouchableOpacity style={[styles.navButton, { backgroundColor: '#28A745' }]} onPress={calculateScore}>
+            <Text style={styles.buttonText}>Submit</Text>
+          </TouchableOpacity>
+        ) : (
+          <TouchableOpacity style={styles.navButton} onPress={() => setCurrentIdx(currentIdx + 1)}>
+            <Text style={styles.buttonText}>Next</Text>
+          </TouchableOpacity>
+        )}
+      </View>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  titleContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  stepContainer: {
-    gap: 8,
-    marginBottom: 8,
-  },
-  reactLogo: {
-    height: 178,
-    width: 290,
-    bottom: 0,
-    left: 0,
-    position: 'absolute',
-  },
+  container: { flex: 1, backgroundColor: '#fff' },
+  center: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 20 },
+  header: { padding: 20, borderBottomWidth: 1, borderColor: '#eee', alignItems: 'center' },
+  title: { fontSize: 24, fontWeight: 'bold', marginBottom: 10 },
+  timerText: { fontSize: 22, color: '#FF3B30', fontWeight: 'bold' },
+  progressText: { fontSize: 14, color: '#666' },
+  quizContent: { padding: 20 },
+  questionText: { fontSize: 18, marginBottom: 20, fontWeight: '600' },
+  choiceButton: { padding: 15, borderWidth: 1, borderColor: '#ddd', borderRadius: 10, marginBottom: 10 },
+  selectedChoice: { backgroundColor: '#D1E7FF', borderColor: '#007AFF' },
+  choiceText: { fontSize: 16 },
+  footer: { flexDirection: 'row', justifyContent: 'space-between', padding: 20, borderTopWidth: 1, borderColor: '#eee' },
+  button: { backgroundColor: '#007AFF', padding: 15, borderRadius: 10, marginTop: 20, width: '80%', alignItems: 'center' },
+  navButton: { backgroundColor: '#007AFF', padding: 12, borderRadius: 8, width: '45%', alignItems: 'center' },
+  buttonText: { color: '#fff', fontSize: 16, fontWeight: 'bold' },
+  scoreText: { fontSize: 22, color: '#28A745', fontWeight: 'bold' },
+  highScore: { fontSize: 16, color: '#666', marginTop: 5 },
+  infoText: { color: '#888', fontStyle: 'italic', marginBottom: 15 },
+  manualEntryContainer: { marginTop: 10 }
 });
